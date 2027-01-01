@@ -4,10 +4,7 @@ using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using UnityEngine;
 using System.Diagnostics;
-using System.Threading;
-using System;
 
 namespace COM3D2.MaidLoader
 {
@@ -19,39 +16,29 @@ namespace COM3D2.MaidLoader
         internal static string[] modCache;
         private static HashSet<string> isExistentFileCache = new();
         private static HashSet<string> isExistentFileQuickModCache = new();
-        private static EventWaitHandle ewh;
         private static Task buildCacheTask;
 
-        internal static void Init()
+        internal static void Init(Task<string[]> files)
         {
+            buildCacheTask = files.ContinueWith(scan => IndexModFiles(scan.Result));
             harmony = Harmony.CreateAndPatchAll(typeof(ModPriority));
-            buildCacheTask = Task.Factory.StartNew(BuildModCache);
         }
 
         internal static void BuildModCache()
         {
-            Stopwatch sw = Stopwatch.StartNew();
+            // RefreshMod needs a fresh snapshot after files have been added or removed.
+            IndexModFiles(MaidLoader.ScanModFiles(MaidLoader.ModPath));
+        }
 
-            //Start a new EventWaitHandle
-            ewh = new(false, EventResetMode.ManualReset);
-
+        private static void IndexModFiles(string[] files)
+        {
             logger.LogInfo("Building Mod cache");
-            string modFolder = UTY.gameProjectPath + "\\Mod";
-
-            if(Directory.Exists(modFolder))
-            {
-                // Using HashSet as it is faster to search into.
-                modCache = Directory.GetFiles(modFolder, "*.*", SearchOption.AllDirectories);
-                isExistentFileCache = new(modCache.Select(x => Path.GetFileName(x).ToLower()).Distinct());
-
-                sw.Stop();
-                string elapsedTime = String.Format("{0:00}:{1:00}:{2:00}.{3:00}", sw.Elapsed.Hours, sw.Elapsed.Minutes, sw.Elapsed.Seconds, sw.Elapsed.Milliseconds);
-                logger.LogInfo($"Mod Cache built in: {elapsedTime}");
-                logger.LogInfo($"{isExistentFileCache.Count:N0} Entries.");
-
-                //Release EventWaitHandle
-                ewh.Set();
-            }
+            Stopwatch timer = Stopwatch.StartNew();
+            var names = new HashSet<string>(files.Select(path => Path.GetFileName(path).ToLower()));
+            modCache = files;
+            isExistentFileCache = names;
+            logger.LogInfo($"Mod Cache built in: {timer.ElapsedMilliseconds}ms");
+            logger.LogInfo($"{names.Count:N0} Entries.");
         }
 
         internal static void BuildQuickModCache()
@@ -63,24 +50,13 @@ namespace COM3D2.MaidLoader
         }
 
 
-        /// <summary>
-        /// Wait for the cache to be build before making any request to it.
-        /// </summary>
         [HarmonyPatch(typeof(Product), nameof(Product.Initialize))]
         [HarmonyPrefix]
-        public static bool Initialize_Prefix()
+        public static void Initialize_Prefix()
         {
-            while(!buildCacheTask.IsCompleted)
-            {
-                logger.LogInfo("Waiting for MaidLoader's cache to be built");
-                // Wait for EvenWaitHandle signal
-                ewh.WaitOne();
-            }
-
-            return true;
+            if (!MaidLoader.WaitFor(buildCacheTask, "Mod cache"))
+                modCache = new string[0];
         }
-
-
 
         /// <summary>
         /// Checks if the file exists in QuickMod before FileSystemMod before FileSystem.

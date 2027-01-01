@@ -1,6 +1,6 @@
 ﻿using System.Collections.Generic;
+using System;
 using System.IO;
-using System.Linq;
 using System.Diagnostics;
 using BepInEx.Logging;
 using CM3D2.Toolkit.Guest4168Branch.Arc;
@@ -13,110 +13,71 @@ using System.Reflection.Emit;
 
 namespace COM3D2.MaidLoader
 {
-    internal class ArcManager
+    internal static class ArcManager
     {
         private static ManualLogSource logger = MaidLoader.logger;
         private static Harmony harmony;
         private static Harmony harmonySSL;
+        private static readonly string dummyArc = Path.Combine(BepInEx.Paths.CachePath, "MaidLoader.arc");
+        private static Task<List<string>> buildArc;
 
-        private static readonly string gamePath = UTY.gameProjectPath;
-        private static readonly string modPath = Path.Combine(gamePath, "Mod");
-        //private static readonly string gamedataPath = Path.Combine(gamePath, "GameData");
-        private static readonly string dummyArc = "MaidLoader.arc";
-
-        private static bool loadArc = MaidLoader.loadArc.Value;
-        private static bool loadKS = MaidLoader.loadScripts.Value;
-        private static bool loadSounds = MaidLoader.loadSounds.Value;
-        private static bool useDedicatedSSFolder = MaidLoader.useDedicatedSSFolder.Value;
-
-        private static List<string> arcList = new();
-        private static Task buildArc;
-
-        internal ArcManager()
+        internal static void Init(Task<string[]> files, string dedicatedFolder)
         {
-            string[] files = new string[0];
-            Stopwatch sw = Stopwatch.StartNew();
+            string prefix = dedicatedFolder == null ? null : Path.GetFullPath(dedicatedFolder) + Path.DirectorySeparatorChar;
+            bool loadKS = MaidLoader.loadScripts.Value;
+            bool loadSounds = MaidLoader.loadSounds.Value;
+            bool loadArc = MaidLoader.loadArc.Value;
+            buildArc = files.ContinueWith(scan => PrepareArchives(scan.Result, prefix, loadKS, loadSounds, loadArc));
 
-
-            //Look for .ks/.ogg in either the entire Mod folder or a dedicated one.
-            if (loadKS || loadSounds)
-            {
-                sw.Start();
-
-                if (useDedicatedSSFolder && !Directory.Exists(modPath + "\\Scripts&Sounds"))
-                    Directory.CreateDirectory(modPath + "\\Scripts&Sounds");                
-
-                logger.LogInfo("Looking for .ks/.ogg");
-
-                string searchPath = useDedicatedSSFolder ? Path.Combine(modPath, "Scripts&Sounds") : modPath;
-
-                if (loadKS && !loadSounds)
-                    files = Directory.GetFiles(searchPath, "*.*", SearchOption.AllDirectories).Where(f => f.ToLower().EndsWith(".ks")).ToArray();
-                else if (!loadKS && loadSounds)
-                    files = Directory.GetFiles(searchPath, "*.*", SearchOption.AllDirectories).Where(f => f.ToLower().EndsWith(".ogg")).ToArray();
-                else
-                    files = Directory.GetFiles(searchPath, "*.*", SearchOption.AllDirectories).Where(f => f.ToLower().EndsWith(".ks") || f.ToLower().EndsWith(".ogg")).ToArray();
-
-                sw.Stop();
-                logger.LogInfo($"Found {files.Length} file(s) in {sw.ElapsedMilliseconds}ms.");
-
-                if (files.Length > 0)
-                {
-                    foreach (string file in files)
-                        logger.LogDebug(file);
-                }
-
-            }
-
-            //Look for .arc in the entire Mod folder.
-            if (loadArc)
-            {
-                sw.Reset();
-                sw.Start();
-                logger.LogInfo("Looking for .arc");
-
-                arcList.AddRange(Directory.GetFiles(modPath, "*.*", SearchOption.AllDirectories).Where(f => f.ToLower().EndsWith(".arc")));
-
-                sw.Stop();
-                logger.LogInfo($"Found {arcList.Count} file(s) in {sw.ElapsedMilliseconds}ms.");
-                if (arcList.Count > 0)
-                {
-                    foreach (string arc in arcList)
-                        logger.LogDebug(arc);
-                }
-            }
-
-            //Only Patch what's needed when needed
-            if (arcList.Count > 0 || files.Length > 0)
-            {
-                if (MaidLoader.SSL)
-                {
-                    harmonySSL = Harmony.CreateAndPatchAll(typeof(SSLPatcher));
-                }
-                harmony = Harmony.CreateAndPatchAll(typeof(Patchers));
-            }
-
-            // No need make the dummy.arc if there's nothing to add.
-            if (files.Length > 0)
-            {
-                //Build the Dummy .arc in a separate thread
-                buildArc = Task.Factory.StartNew(() =>
-                {
-                    BuildArc(files);
-                });
-            }            
+            // Install the hooks on the main thread before GameUty starts mounting archives.
+            if (MaidLoader.SSL)
+                harmonySSL = Harmony.CreateAndPatchAll(typeof(SSLPatcher));
+            harmony = Harmony.CreateAndPatchAll(typeof(Patchers));
         }
 
-
-        /// <summary>
-        /// Build a dummy .arc to store files into
-        /// </summary>
-        private void BuildArc(string[] files)
+        private static List<string> PrepareArchives(string[] files, string prefix, bool loadKS, bool loadSounds, bool loadArc)
         {
-            // Creating a new dummy .arc like ModLoader used to do.
+            Stopwatch timer = Stopwatch.StartNew();
+            var archives = new List<string>();
+            var scriptsAndSounds = new List<string>();
+            foreach (string path in files)
+            {
+                if (loadArc && path.EndsWith(".arc", StringComparison.OrdinalIgnoreCase))
+                {
+                    archives.Add(path);
+                    logger.LogDebug(path);
+                }
+                else if ((loadKS && path.EndsWith(".ks", StringComparison.OrdinalIgnoreCase)) ||
+                         (loadSounds && path.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (prefix != null && !Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    scriptsAndSounds.Add(path);
+                    logger.LogDebug(path);
+                }
+            }
+            logger.LogInfo($"Selected {scriptsAndSounds.Count} .ks/.ogg and {archives.Count} .arc in {timer.ElapsedMilliseconds}ms.");
+
+            // Append the generated archive last, and only if this run actually created it.
+            if (scriptsAndSounds.Count > 0)
+            {
+                try
+                {
+                    BuildArc(scriptsAndSounds);
+                    archives.Add(dummyArc);
+                }
+                catch (Exception error)
+                {
+                    logger.LogError($"Failed to create {dummyArc}: {error}");
+                }
+            }
+            return archives;
+        }
+
+        private static void BuildArc(List<string> files)
+        {
             ArcFileSystem arc = new();
-
-
             foreach (string file in files)
             {
                 string fileName = Path.GetFileName(file);
@@ -124,50 +85,22 @@ namespace COM3D2.MaidLoader
                 arcFile.Pointer = new WindowsFilePointer(file);
             }
 
-            // saving the dummy .arc
-            try
-            {
-                using FileStream fStream = File.Create(Path.Combine(BepInEx.Paths.CachePath, dummyArc));
-                arc.Save(fStream);
-            }
-            catch (IOException)
-            {
-                logger.LogWarning($"{dummyArc} can't be accessed, eventual new files won't be added");
-            }
-
+            using (FileStream stream = File.Create(dummyArc))
+                arc.Save(stream);
             arc.Clear();
         }
 
         private static void LoadArc()
         {
-            //Add out dummy .arc
-            arcList.Add(Path.Combine(BepInEx.Paths.CachePath, dummyArc));
+            if (!MaidLoader.WaitFor(buildArc, "Mod archives"))
+                return;
 
-            bool isAnnounced = false;
-
-            //wait for the dummy .arc to be built
-            if (buildArc!= null)
-            {
-                while (!buildArc.IsCompleted)
-                {
-                    if (!isAnnounced)
-                        logger.LogInfo("Waiting for MaidLoader.arc to be created");
-
-                    isAnnounced = true;
-                    System.Threading.Thread.Sleep(50);
-                }
-            }
-
-
-            // load each .arc in the list.
-            foreach (string arc in arcList)
+            foreach (string arc in buildArc.Result)
             {
                 FileSystemArchive gameFileSystem = GameUty.FileSystem as FileSystemArchive;
-
                 gameFileSystem.AddArchive(arc);
                 logger.LogInfo($"■■■■■■■ [{Path.GetFileName(arc)}] Loaded.");
                 GameUty.loadArchiveList.Add(Path.GetFileNameWithoutExtension(arc).ToLower());
-
             }
         }
 

@@ -3,12 +3,15 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using COM3D2API;
 using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
 using UnityEngine.SceneManagement;
 
 
 namespace COM3D2.MaidLoader
 {
-    [BepInPlugin("COM3D2.MaidLoader", "Maid Loader", "1.5.0")]
+    [BepInPlugin("COM3D2.MaidLoader", "Maid Loader", "1.5.1")]
     [BepInDependency("ShortStartLoader", BepInDependency.DependencyFlags.SoftDependency)]
 #if V2
     [BepInDependency("COM3D2.CornerMessage", BepInDependency.DependencyFlags.SoftDependency)]
@@ -22,7 +25,7 @@ namespace COM3D2.MaidLoader
     {
         internal static ManualLogSource logger;
         internal static MaidLoader instance;
-        internal static ArcManager arcManager;
+        internal static string ModPath { get; private set; }
         public static QuickMod quickMod;
         public static RefreshMod refreshMod;
 
@@ -96,20 +99,8 @@ namespace COM3D2.MaidLoader
                 }, "Refresh QuickMod", Convert.FromBase64String(quickModRefreshIcon));
             }
 
-            //Only load dummy .arc when needed
-            if (loadScripts.Value || loadSounds.Value || loadArc.Value)
-            {
-                arcManager = new();
-            }    
-
-            if (useModOverride.Value)
-            {
-                //Whether to use ModLoader style override or the game's own method.
-                if (useCustomModOverride.Value)
-                    ModPriority.Init();
-                else
-                    GameUty.ModPriorityToModFolder = true;
-            }
+            ModPath = Path.Combine(UTY.gameProjectPath, "Mod");
+            StartModScan();
 
 
             //Load .asset_bg found in the Mod folder.
@@ -123,6 +114,62 @@ namespace COM3D2.MaidLoader
 
             //Load some custom .nei
             NeiManager.Init();
+        }
+
+        private static void StartModScan()
+        {
+            bool customPriority = useModOverride.Value && useCustomModOverride.Value;
+            if (useModOverride.Value && !customPriority)
+                GameUty.ModPriorityToModFolder = true;
+
+            bool scriptsOrSounds = loadScripts.Value || loadSounds.Value;
+            if (!customPriority && !loadArc.Value && !scriptsOrSounds)
+                return;
+
+            string dedicatedFolder = null;
+            if (scriptsOrSounds && useDedicatedSSFolder.Value)
+            {
+                dedicatedFolder = Path.Combine(ModPath, "Scripts&Sounds");
+                Directory.CreateDirectory(dedicatedFolder);
+            }
+
+            // Both consumers see the same path order. Only scan the subfolder if it is the sole source.
+            string root = customPriority || loadArc.Value ? ModPath : dedicatedFolder ?? ModPath;
+            Task<string[]> files = Task.Factory.StartNew(() => ScanModFiles(root));
+            if (customPriority)
+                ModPriority.Init(files);
+            if (scriptsOrSounds || loadArc.Value)
+                ArcManager.Init(files, dedicatedFolder);
+        }
+
+        internal static string[] ScanModFiles(string root)
+        {
+            logger.LogInfo($"Looking for files in {root}");
+            Stopwatch timer = Stopwatch.StartNew();
+            string[] files = Directory.Exists(root)
+                ? Directory.GetFiles(root, "*.*", SearchOption.AllDirectories)
+                : new string[0];
+            logger.LogInfo($"Found {files.Length:N0} file(s) in {timer.ElapsedMilliseconds}ms.");
+            return files;
+        }
+
+        internal static bool WaitFor(Task task, string operation)
+        {
+            if (task.Status == TaskStatus.RanToCompletion)
+                return true;
+
+            Stopwatch timer = Stopwatch.StartNew();
+            try
+            {
+                task.Wait();
+                logger.LogInfo($"Waited {timer.ElapsedMilliseconds}ms for {operation}.");
+                return true;
+            }
+            catch (AggregateException error)
+            {
+                logger.LogError($"Failed to prepare {operation}: {error.GetBaseException()}");
+                return false;
+            }
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode sceneMode)
