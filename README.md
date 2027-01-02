@@ -1,3 +1,4 @@
+![MaidLoader](MaidLoaderLogo.png)
 
 ## Introduction
 
@@ -34,8 +35,10 @@ These features are exclusive to MaidLoader they are described in more details la
 
 
 ## Installation
-- Download the latest MaidLoader .dll.
-- Drop it in BepinEx/plugins.
+- Download the latest archive for your game version from [Releases](../../releases/latest):
+  - `COM3D2.MaidLoader-<version>.zip` — for COM3D2 (2.0, Unity 5.6.4)
+  - `COM3D25.MaidLoader-<version>.zip` — for COM3D2.5 (Unity 2022.3)
+- Extract the archive into your game root directory. The plugin is installed to `BepInEx/plugins/COM3D2.MaidLoader/` (or `BepInEx/plugins/COM3D25.MaidLoader/`). The COM3D2 archive also bundles `System.Threading.dll`.
 - In Sybaris folder, remove if you have them:
 ```
 COM3D2.ModLoader.Managed.dll
@@ -43,9 +46,40 @@ COM3D2.ModLoader.Patcher.dll
 COM3D2.ModMenuAccel.Hook.dll
 COM3D2.ModMenuAccel.Patcher.dll
 ```
-- Make sure you have [CM3D2.Toolkit.Guest4168Branch.dll](https://github.com/JustAGuest4168/CM3D2.Toolkit/releases), [COM3D2.API](https://github.com/DeathWeasel1337/COM3D2_Plugins/releases/tag/v3) and System.Threading.dll
+- Make sure you have [CM3D2.Toolkit.Guest4168Branch.dll](https://github.com/JustAGuest4168/CM3D2.Toolkit/releases) and [COM3D2.API](https://github.com/krypto5863/COM3D2.API/releases) installed
 - Optional: Edit config in the F1 menu (in game).
 - An improved ModMenuAccel is on the work, MaidLoader is already compatible with it when it'll be released.
+
+## Building
+1) Fetch the reference assemblies that are not on NuGet (CM3D2.Toolkit, COM3D2.API, COM3D2.CornerMessage, COM3D2.ShortStartLoader):
+   ```bash
+   python .github/scripts/fetch_deps.py --output-dir _deps
+   ```
+2) Build one of the configurations:
+   - `COM3D2-Debug` / `COM3D2-Release` → COM3D2 (Unity 5.6.4, `net35`)
+   - `COM3D25_UNITY_2022-Debug` / `COM3D25_UNITY_2022-Release` → COM3D2.5 (Unity 2022.3, `net48`)
+   ```bash
+   dotnet build -c COM3D2-Release
+   dotnet build -c COM3D25_UNITY_2022-Release
+   ```
+   If the reference DLLs live elsewhere, pass `-p:DepsDir=<path>`.
+3) Build output:
+   - `COM3D2.MaidLoader/bin/Release/COM3D2/net35/COM3D2.MaidLoader.dll`
+   - `COM3D2.MaidLoader/bin/Release/COM3D25/net48/COM3D25.MaidLoader.dll`
+
+## Automated Release
+This repository includes GitHub Actions workflows for automatic builds (`.github/workflows/auto_build.yml`) and tag-triggered releases (`.github/workflows/release.yml`):
+
+1. **Single source of version**: update `PluginVersion` in `COM3D2.MaidLoader/MaidLoader.cs`. The `.csproj` derives the assembly version from it automatically, and the release workflow validates it against the git tag.
+2. **Tag-triggered release**: commit the change, create a matching tag (e.g. `v1.5.1`) and push it:
+   ```bash
+   git tag v1.5.1
+   git push origin v1.5.1
+   ```
+   - Tags containing a hyphen (e.g. `v1.5.1-rc1`) are automatically marked as GitHub **Pre-release** (the base version must still match `PluginVersion`).
+   - Both `COM3D2.MaidLoader-<version>.zip` and `COM3D25.MaidLoader-<version>.zip` are built and packaged ready to extract into the game root (`BepInEx/plugins/...`).
+3. **Release notes**: rendered automatically from `.github/release-notes/template.md` and the git commits since the previous tag. To write custom notes for a specific tag, add `.github/release-notes/<tag>.md` (takes precedence over the template).
+4. **Re-releasing an existing tag**: trigger the **Release** workflow manually from the Actions tab with an existing `tag`. Existing hand-edited release bodies are preserved by default unless `regenerate_notes` is checked.
 
 ## New features descriptions
 ### ModRefresh

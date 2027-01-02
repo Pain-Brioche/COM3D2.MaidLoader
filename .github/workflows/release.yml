@@ -1,0 +1,201 @@
+name: Release
+
+# Pushing a tag publishes a release; an existing tag can also be re-published manually from the Actions tab
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish, must already exist (e.g. v1.5.1)"
+        required: true
+        type: string
+      regenerate_notes:
+        description: "Regenerate the body of an existing release (overwrites manual edits)"
+        required: false
+        type: boolean
+        default: false
+
+# GITHUB_TOKEN gets no permission by default, each job declares the minimum it needs
+permissions: { }
+
+# Only one release run per tag, so a push and a manual dispatch cannot create the release twice
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # The build stage is read-only, so a compromised dependency or action cannot write anything back
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+          # Keep the token out of .git/config, so code running during the build cannot read it
+          persist-credentials: false
+
+      # Checkout release scripts from the workflow's own ref so manually re-releasing older tags works
+      - name: Checkout Release Scripts
+        uses: actions/checkout@v7
+        with:
+          path: _ci_tools
+          sparse-checkout: |
+            .github/scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Resolve Release Metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::tag ${TAG} does not exist in this repository"
+            exit 1
+          fi
+          # The PluginVersion constant is the single source of the version; a mismatch with the tag's
+          # base version means it was forgotten, so stop here instead of shipping a wrong version
+          VERSION="$(python3 _ci_tools/.github/scripts/version.py)"
+          if [ -z "${VERSION}" ]; then
+            echo "::error::cannot read version from the PluginVersion constant"
+            exit 1
+          fi
+          # Allow a prerelease suffix (e.g. v1.5.1-rc1), while the base version must match PluginVersion
+          TAG_BASE="${TAG%%-*}"
+          if [ "v${VERSION}" != "${TAG_BASE}" ]; then
+            echo "::error::PluginVersion is ${VERSION}, does not match tag ${TAG}"
+            exit 1
+          fi
+          # Archive filenames use the tag version without the leading v (e.g. 1.5.1 or 1.5.1-rc1)
+          ARCHIVE_VERSION="${TAG#v}"
+          # A tag containing a hyphen (v1.5.1-rc1 and the like) is treated as a prerelease
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE=true
+          else
+            PRERELEASE=false
+          fi
+          {
+            echo "tag=${TAG}"
+            echo "version=${ARCHIVE_VERSION}"
+            echo "prerelease=${PRERELEASE}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.x'
+
+      # CM3D2.Toolkit / COM3D2.API / COM3D2.CornerMessage / COM3D2.ShortStartLoader
+      # are not on NuGet: fetch the official release DLLs and verify their SHA-256
+      - name: Fetch Reference Assemblies
+        run: python3 _ci_tools/.github/scripts/fetch_deps.py --output-dir _deps
+
+      # Both target frameworks are built: COM3D2 is Unity 5.6 / net35, COM3D2.5 is Unity 2022 / net48
+      - name: Build COM3D2
+        run: dotnet build COM3D2.MaidLoader.slnx -c COM3D2-Release -p:DepsDir="$PWD/_deps"
+
+      - name: Build COM3D25
+        run: dotnet build COM3D2.MaidLoader.slnx -c COM3D25_UNITY_2022-Release -p:DepsDir="$PWD/_deps"
+
+      - name: Package Release Archives
+        run: |
+          python3 _ci_tools/.github/scripts/package.py \
+            --target COM3D2 \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build-root COM3D2.MaidLoader/bin/Release \
+            --output-dir dist
+          python3 _ci_tools/.github/scripts/package.py \
+            --target COM3D25 \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build-root COM3D2.MaidLoader/bin/Release \
+            --output-dir dist
+          ls -l dist/
+
+      - name: Upload Archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-archives
+          path: dist/*.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  # Only this job holds write access, it builds nothing and merely renders the body and calls gh
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      # The ref is intentionally left out so the scripts and template come from the same ref as the
+      # workflow definition itself: the tag on a tag push, or the default branch when manually
+      # re-releasing an old tag that does not carry these files yet.
+      #
+      # The commit list comes from the full history and tags fetched by fetch-depth: 0,
+      # which does not depend on the checked out ref
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download Archives
+        uses: actions/download-artifact@v7
+        with:
+          name: release-archives
+          path: dist
+
+      - name: Generate Release Notes
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          python3 .github/scripts/release_notes.py \
+            --tag "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --template .github/release-notes/template.md \
+            --output release-notes.md
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+          REGENERATE_NOTES: ${{ github.event.inputs.regenerate_notes || 'false' }}
+        run: |
+          ASSETS=(dist/*.zip)
+          # Update the release when it already exists, so the same tag can be re-run manually
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            # A hand-edited body must survive a re-run, so only regenerate when explicitly asked
+            if [ "${REGENERATE_NOTES}" = "true" ]; then
+              gh release edit "${TAG}" \
+                --title "${TAG}" \
+                --notes-file release-notes.md \
+                --prerelease="${PRERELEASE}"
+            else
+              echo "keeping the existing release body (regenerate_notes=false)"
+              gh release edit "${TAG}" \
+                --title "${TAG}" \
+                --prerelease="${PRERELEASE}"
+            fi
+            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
+          else
+            gh release create "${TAG}" \
+              --verify-tag \
+              --title "${TAG}" \
+              --notes-file release-notes.md \
+              --prerelease="${PRERELEASE}" \
+              "${ASSETS[@]}"
+          fi
+          gh release view "${TAG}" --json assets --jq '.assets[].name'

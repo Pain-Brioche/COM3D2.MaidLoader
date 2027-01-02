@@ -1,0 +1,49 @@
+name: Build
+
+on:
+  push:
+    branches: [ "master","main" ]
+  pull_request:
+    branches: [ "master","main" ]
+
+
+jobs:
+  build:
+    runs-on: Ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.x'
+
+      # CM3D2.Toolkit / COM3D2.API / COM3D2.CornerMessage / COM3D2.ShortStartLoader
+      # are not on NuGet: fetch the official release DLLs and verify their SHA-256
+      - name: Fetch Reference Assemblies
+        run: python3 .github/scripts/fetch_deps.py --output-dir _deps
+
+      - name: Build COM3D2
+        run: |
+          dotnet build COM3D2.MaidLoader.slnx -c COM3D2-Release -p:DepsDir="$PWD/_deps"
+
+      - name: Publish Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: COM3D2.MaidLoader
+          path: |
+            COM3D2.MaidLoader/bin/Release/COM3D2/net35/COM3D2.MaidLoader.dll
+          if-no-files-found: error
+
+      - name: Build COM3D2.5
+        run: |
+          dotnet build COM3D2.MaidLoader.slnx -c COM3D25_UNITY_2022-Release -p:DepsDir="$PWD/_deps"
+
+      - name: Publish Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: COM3D25.MaidLoader
+          path: |
+            COM3D2.MaidLoader/bin/Release/COM3D25/net48/COM3D25.MaidLoader.dll
+          if-no-files-found: error

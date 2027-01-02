@@ -11,18 +11,25 @@ using UnityEngine.SceneManagement;
 
 namespace COM3D2.MaidLoader
 {
-    [BepInPlugin("COM3D2.MaidLoader", "Maid Loader", "1.5.1")]
+    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInDependency("ShortStartLoader", BepInDependency.DependencyFlags.SoftDependency)]
-#if V2
+#if COM3D2
     [BepInDependency("COM3D2.CornerMessage", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("deathweasel.com3d2.api", BepInDependency.DependencyFlags.HardDependency)]
-#elif V3
+#elif COM3D25_UNITY_2022
     [BepInDependency(COM3D2API.Com3D2Api.PluginGuid, BepInDependency.DependencyFlags.HardDependency)]
 #endif
 
 
     public class MaidLoader : BaseUnityPlugin
     {
+        public const string PluginGuid = "COM3D2.MaidLoader";
+        public const string PluginName = "Maid Loader";
+        // Single source of truth for the plugin version: BepInPlugin metadata reads it,
+        // the csproj derives the assembly version from it, and the release workflow
+        // validates the git tag against it. Only change it here when releasing.
+        public const string PluginVersion = "1.5.1";
+
         internal static ManualLogSource logger;
         internal static MaidLoader instance;
         internal static string ModPath { get; private set; }
@@ -76,7 +83,7 @@ namespace COM3D2.MaidLoader
             // Check if ShortStartLoader is loaded
             SSL = BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("ShortStartLoader");
 
-#if V2
+#if COM3D2
             // Check if CornderMessage is loaded.
             CornerMessage.CornerMessageLoaded = BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("COM3D2.CornerMessage");
 #endif
@@ -214,7 +221,7 @@ namespace COM3D2.MaidLoader
 
     }
 
-#if V2
+#if COM3D2
     // CornerMessage support the way it's intended to be used.
     internal static class CornerMessage
     {
@@ -232,7 +239,7 @@ namespace COM3D2.MaidLoader
             internal static void DisplayMessage(string mess, float dur) => COM3D2.CornerMessage.CornerMessage.DisplayMessage(mess, dur);
         }
     }
-#elif V3
+#elif COM3D25_UNITY_2022
         internal static class CornerMessage
 		{
 			internal static void DisplayMessage(string mess, float dur = 6f) => 

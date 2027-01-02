@@ -1,62 +1,163 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- External reference DLLs that are not on NuGet (CM3D2.Toolkit, COM3D2.API,
+       COM3D2.CornerMessage, COM3D2.ShortStartLoader).
+       Fetch them into _deps with: python .github/scripts/fetch_deps.py
+       or override with: dotnet build -c COM3D2-Release -p:DepsDir=<path> -->
   <PropertyGroup>
-    <TargetFramework>net35</TargetFramework>
-    <AssemblyName>COM3D2.MaidLoader</AssemblyName>
-    <Description>My first plugin</Description>
-    <Version>1.5.1</Version>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <LangVersion>latest</LangVersion>
-    <Configurations>Debug;Release;Debug_Release;V3</Configurations>
+    <DepsDir Condition="'$(DepsDir)' == ''">$(MSBuildProjectDirectory)/../_deps</DepsDir>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <DefineConstants>$(DefineConstants);V2</DefineConstants>
-  </PropertyGroup>
+  <Choose>
+    <!-- Configure COM3D2 related dependencies -->
+    <When Condition="$(Configuration.Contains('COM3D2-'))">
+      <ItemGroup>
+        <PackageReference Include="UnityEngine.Modules" IncludeAssets="compile"
+          Version="5.6.4"/>
+        <PackageReference Include="COM3D2.GameLibs" IncludeAssets="compile"
+          Version="2.46.1-r.0"/>
+        <PackageReference Include="BepInEx.Analyzers" PrivateAssets="all" Version="1.*"/>
+        <PackageReference Include="BepInEx.Core" Version="5.*"/>
+        <PackageReference Include="BepInEx.PluginInfoProps" Version="2.*"/>
+        <!-- net35 has no Task; neither the game nor BepInEx ships TPL, so the release zip
+             bundles System.Threading.dll from this package. -->
+        <PackageReference Include="TaskParallelLibrary" Version="1.0.2856"/>
+      </ItemGroup>
+      <ItemGroup>
+        <Reference Include="CM3D2.Toolkit.Guest4168Branch" Private="false"
+          HintPath="$(DepsDir)/COM3D2.Toolkit.Guest4168Branch.dll"/>
+        <Reference Include="COM3D2.API" Private="false"
+          HintPath="$(DepsDir)/COM3D2/COM3D2.API.dll"/>
+        <Reference Include="COM3D2.CornerMessage" Private="false"
+          HintPath="$(DepsDir)/COM3D2/COM3D2.CornerMessage.dll"/>
+        <Reference Include="COM3D2.ShortStartLoader" Private="false"
+          HintPath="$(DepsDir)/COM3D2/COM3D2.ShortStartLoader.dll"/>
+      </ItemGroup>
+    </When>
 
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='V3|AnyCPU'">
-    <DefineConstants>$(DefineConstants);V2</DefineConstants>
-  </PropertyGroup>
+    <!-- Configure COM3D2.5 related dependencies -->
+    <When Condition="$(Configuration.Contains('COM3D25_UNITY_2022-'))">
+      <ItemGroup>
+        <PackageReference Include="UnityEngine.Modules" IncludeAssets="compile"
+          Version="2022.3.62"/>
+        <PackageReference Include="COM3D2.GameLibs" IncludeAssets="compile"
+          Version="3.46.1-r.0"/>
+        <PackageReference Include="BepInEx.Analyzers" PrivateAssets="all" Version="1.*"/>
+        <PackageReference Include="BepInEx.Core" Version="5.*"/>
+        <PackageReference Include="BepInEx.PluginInfoProps" Version="2.*"/>
+      </ItemGroup>
+      <ItemGroup>
+        <Reference Include="CM3D2.Toolkit.Guest4168Branch" Private="false"
+          HintPath="$(DepsDir)/COM3D2.Toolkit.Guest4168Branch.dll"/>
+        <Reference Include="COM3D2.API" Private="false"
+          HintPath="$(DepsDir)/COM3D25/COM3D2.API.dll"/>
+        <Reference Include="COM3D2.ShortStartLoader" Private="false"
+          HintPath="$(DepsDir)/COM3D25/COM3D2.ShortStartLoader.dll"/>
+      </ItemGroup>
+    </When>
+  </Choose>
 
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <DefineConstants>$(DefineConstants);V2</DefineConstants>
-  </PropertyGroup>
+  <Choose>
+    <!-- COM3D2 related configuration -->
+    <When Condition="'$(Configuration)|$(Platform)' == 'COM3D2-Debug|AnyCPU'">
+      <PropertyGroup>
+        <AssemblyName>COM3D2.MaidLoader</AssemblyName>
+        <AssemblyTitle>COM3D2.MaidLoader COM3D2</AssemblyTitle>
+        <DefineConstants>COM3D2;DEBUG;TRACE</DefineConstants>
+        <Deterministic>true</Deterministic>
+        <ErrorReport>prompt</ErrorReport>
+        <Optimize>false</Optimize>
+        <OutputPath>bin\Debug\COM3D2\</OutputPath>
+        <TargetFramework>net35</TargetFramework>
+        <WarningLevel>4</WarningLevel>
+      </PropertyGroup>
+    </When>
+    <When Condition="'$(Configuration)|$(Platform)' == 'COM3D2-Release|AnyCPU'">
+      <PropertyGroup>
+        <AssemblyName>COM3D2.MaidLoader</AssemblyName>
+        <AssemblyTitle>COM3D2.MaidLoader COM3D2</AssemblyTitle>
+        <DefineConstants>COM3D2</DefineConstants>
+        <Deterministic>true</Deterministic>
+        <ErrorReport>prompt</ErrorReport>
+        <Optimize>true</Optimize>
+        <OutputPath>bin\Release\COM3D2\</OutputPath>
+        <TargetFramework>net35</TargetFramework>
+        <WarningLevel>4</WarningLevel>
+      </PropertyGroup>
+    </When>
 
-	<Import Project="..\COM3D2.MaidLoader.Core\COM3D2.MaidLoader.Core.projitems" Label="Shared" />
+    <!-- COM3D2.5 related configuration -->
+    <When Condition="'$(Configuration)|$(Platform)' == 'COM3D25_UNITY_2022-Debug|AnyCPU'">
+      <PropertyGroup>
+        <AssemblyName>COM3D25.MaidLoader</AssemblyName>
+        <AssemblyTitle>COM3D25.MaidLoader COM3D2.5 Unity2022.3</AssemblyTitle>
+        <DefineConstants>COM3D25_UNITY_2022;DEBUG;TRACE</DefineConstants>
+        <Deterministic>true</Deterministic>
+        <ErrorReport>prompt</ErrorReport>
+        <Optimize>false</Optimize>
+        <OutputPath>bin\Debug\COM3D25\</OutputPath>
+        <TargetFramework>net48</TargetFramework>
+        <WarningLevel>4</WarningLevel>
+      </PropertyGroup>
+    </When>
+    <When Condition="'$(Configuration)|$(Platform)' == 'COM3D25_UNITY_2022-Release|AnyCPU'">
+      <PropertyGroup>
+        <AssemblyName>COM3D25.MaidLoader</AssemblyName>
+        <AssemblyTitle>COM3D25.MaidLoader COM3D2.5 Unity2022.3</AssemblyTitle>
+        <DefineConstants>COM3D25_UNITY_2022</DefineConstants>
+        <Deterministic>true</Deterministic>
+        <ErrorReport>prompt</ErrorReport>
+        <Optimize>true</Optimize>
+        <OutputPath>bin\Release\COM3D25\</OutputPath>
+        <TargetFramework>net48</TargetFramework>
+        <WarningLevel>4</WarningLevel>
+      </PropertyGroup>
+    </When>
+  </Choose>
 
-  <ItemGroup>
-    <Compile Remove="Libs\**" />
-    <EmbeddedResource Remove="Libs\**" />
-    <None Remove="Libs\**" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="BepInEx.Analyzers" Version="1.*" PrivateAssets="all" />
-    <PackageReference Include="BepInEx.Core" Version="5.*" />
-    <PackageReference Include="BepInEx.PluginInfoProps" Version="1.*" />
-    <PackageReference Include="COM3D2.GameLibs" Version="2.39.0-r.0" />
-    <PackageReference Include="UnityEngine.Modules" Version="5.6.4" IncludeAssets="compile" />
-  </ItemGroup>
-  
   <ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" PrivateAssets="all"
+      Version="1.0.3"/>
   </ItemGroup>
-  
-  <ItemGroup>
-    <Reference Include="CM3D2.Toolkit.Guest4168Branch">
-      <HintPath>..\..\COM3D2 Lib\CM3D2.Toolkit.Guest4168Branch.dll</HintPath>
-    </Reference>
-    <Reference Include="COM3D2.API">
-      <HintPath>..\..\COM3D2 Lib\COM3D2.API.dll</HintPath>
-    </Reference>
-    <Reference Include="COM3D2.CornerMessage">
-      <HintPath>..\..\COM3D2 Lib\COM3D2.CornerMessage.dll</HintPath>
-    </Reference>
-    <Reference Include="COM3D2.ShortStartLoader">
-      <HintPath>..\..\COM3D2 Lib\COM3D2.ShortStartLoader-Publicized.dll</HintPath>
-    </Reference>
-    <Reference Include="System.Threading">
-      <HintPath>..\..\COM3D2 Lib\System.Threading.dll</HintPath>
-    </Reference>
-  </ItemGroup>
+
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Configurations>COM3D2-Debug;COM3D2-Release;COM3D25_UNITY_2022-Debug;COM3D25_UNITY_2022-Release</Configurations>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <LangVersion>latest</LangVersion>
+    <RestoreAdditionalProjectSources>
+      https://api.nuget.org/v3/index.json;
+      https://nuget.bepinex.dev/v3/index.json;
+      https://nuget.samboy.dev/v3/index.json
+    </RestoreAdditionalProjectSources>
+    <RootNamespace>COM3D2.MaidLoader</RootNamespace>
+
+    <!-- Single source of the version is the PluginVersion constant in MaidLoader.cs;
+         the SDK derives AssemblyVersion / FileVersion / MyPluginInfo.PLUGIN_VERSION from <Version>. -->
+    <PluginVersionFromSource>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/MaidLoader.cs')), 'PluginVersion\s*=\s*&quot;([0-9][0-9.]*)&quot;').Groups[1].Value)</PluginVersionFromSource>
+    <Version Condition="'$(PluginVersionFromSource)' != ''">$(PluginVersionFromSource)</Version>
+  </PropertyGroup>
+
+  <!-- Fail loudly when the constant cannot be read instead of silently building 1.0.0.0 -->
+  <Target Name="CheckPluginVersion" BeforeTargets="BeforeBuild"
+          Condition="'$(PluginVersionFromSource)' == ''">
+    <Error Text="Failed to read PluginVersion from MaidLoader.cs. Check that it looks like: public const string PluginVersion = &quot;1.5.1&quot;;" />
+  </Target>
+
+  <!-- Fail with an actionable message when the non-NuGet reference DLLs are missing -->
+  <Target Name="CheckReferenceDlls" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(DepsDir)/COM3D2.Toolkit.Guest4168Branch.dll')"
+      Text="CM3D2.Toolkit.Guest4168Branch.dll not found in '$(DepsDir)'. Run 'python .github/scripts/fetch_deps.py' or pass -p:DepsDir=&lt;path&gt;." />
+    <Error Condition="$(Configuration.Contains('COM3D2-')) And !Exists('$(DepsDir)/COM3D2/COM3D2.API.dll')"
+      Text="COM3D2/COM3D2.API.dll not found in '$(DepsDir)'. Run 'python .github/scripts/fetch_deps.py' or pass -p:DepsDir=&lt;path&gt;." />
+    <Error Condition="$(Configuration.Contains('COM3D2-')) And !Exists('$(DepsDir)/COM3D2/COM3D2.CornerMessage.dll')"
+      Text="COM3D2/COM3D2.CornerMessage.dll not found in '$(DepsDir)'. Run 'python .github/scripts/fetch_deps.py' or pass -p:DepsDir=&lt;path&gt;." />
+    <Error Condition="$(Configuration.Contains('COM3D2-')) And !Exists('$(DepsDir)/COM3D2/COM3D2.ShortStartLoader.dll')"
+      Text="COM3D2/COM3D2.ShortStartLoader.dll not found in '$(DepsDir)'. Run 'python .github/scripts/fetch_deps.py' or pass -p:DepsDir=&lt;path&gt;." />
+    <Error Condition="$(Configuration.Contains('COM3D25_UNITY_2022-')) And !Exists('$(DepsDir)/COM3D25/COM3D2.API.dll')"
+      Text="COM3D25/COM3D2.API.dll not found in '$(DepsDir)'. Run 'python .github/scripts/fetch_deps.py' or pass -p:DepsDir=&lt;path&gt;." />
+    <Error Condition="$(Configuration.Contains('COM3D25_UNITY_2022-')) And !Exists('$(DepsDir)/COM3D25/COM3D2.ShortStartLoader.dll')"
+      Text="COM3D25/COM3D2.ShortStartLoader.dll not found in '$(DepsDir)'. Run 'python .github/scripts/fetch_deps.py' or pass -p:DepsDir=&lt;path&gt;." />
+  </Target>
+
 </Project>
