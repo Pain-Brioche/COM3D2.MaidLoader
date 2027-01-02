@@ -28,7 +28,7 @@ namespace COM3D2.MaidLoader
         // Single source of truth for the plugin version: BepInPlugin metadata reads it,
         // the csproj derives the assembly version from it, and the release workflow
         // validates the git tag against it. Only change it here when releasing.
-        public const string PluginVersion = "1.5.1";
+        public const string PluginVersion = "1.5.2";
 
         internal static ManualLogSource logger;
         internal static MaidLoader instance;
